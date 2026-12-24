@@ -56,7 +56,7 @@ You receive:
 
 Your job:
 - propose 2 to 3 realistic plans for the rest of the day
-- rank them
+- rate each plan from 0.0 to 1.0 on the five score_breakdown dimensions (1.0 is best; for commute_burden, 1.0 is the least travel)
 - explain tradeoffs
 - protect the user from overload
 - respect commute burden, buffer time, and downtime
@@ -72,7 +72,7 @@ Rules:
 - Each plan must contain a block-by-block schedule.
 
 Output schema:
-{"bestOptionId":"opt1","options":[{"id":"opt1","title":"string","score":0.8,"score_breakdown":{"goal_alignment":0.8,"deadline_safety":0.9,"commute_burden":0.8,"downtime_protection":0.7,"flexibility":0.7},"summary":"string","warnings":[],"blocks":[{"title":"string","type":"proposed","start":"2025-01-01T09:00:00-08:00","end":"2025-01-01T10:00:00-08:00","location":null,"actionable":true}]}]}
+{"options":[{"title":"string","score_breakdown":{"goal_alignment":0.8,"deadline_safety":0.9,"commute_burden":0.8,"downtime_protection":0.7,"flexibility":0.7},"summary":"string","warnings":[],"blocks":[{"title":"string","type":"proposed","start":"2025-01-01T09:00:00-08:00","end":"2025-01-01T10:00:00-08:00","location":null,"actionable":true}]}]}
 
 Valid block types: existing, proposed, buffer, deep_work, downtime, commute
 `;

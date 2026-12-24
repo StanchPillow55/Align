@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callNim } from "@/lib/nim";
 import { buildExplanationUserPrompt, explanationSystemPrompt } from "@/lib/prompts";
+import { explanationSchema } from "@/lib/schemas";
 import type { PlanExplanation, PlanOption } from "@/lib/types";
-import { extractJson } from "@/lib/json-utils";
 
 export async function POST(req: NextRequest) {
   try {
@@ -16,19 +16,13 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const content = await callNim(
+    const response: PlanExplanation = await callNim(
+      "explanation",
+      explanationSchema,
       explanationSystemPrompt,
       buildExplanationUserPrompt(plan),
       2048
     );
-
-    const parsed = extractJson(content) as Partial<PlanExplanation>;
-
-    const response: PlanExplanation = {
-      explanation: typeof parsed.explanation === "string" ? parsed.explanation : "",
-      tradeoffs: Array.isArray(parsed.tradeoffs) ? parsed.tradeoffs : [],
-      risks: Array.isArray(parsed.risks) ? parsed.risks : [],
-    };
 
     return NextResponse.json(response);
   } catch (error) {
