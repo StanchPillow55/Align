@@ -28,6 +28,8 @@ const SCOPES =
   "https://www.googleapis.com/auth/calendar.readonly " +
   "https://www.googleapis.com/auth/calendar.events";
 
+const CLIENT_ID = process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID;
+
 interface Props {
   date: string;
   onDateChange: (date: string) => void;
@@ -80,6 +82,7 @@ export function CalendarSection({
 
   // Load GIS script once
   useEffect(() => {
+    if (!CLIENT_ID) return; // Google's script throws without one
     const el = document.createElement("script");
     el.src = "https://accounts.google.com/gsi/client";
     el.async = true;
@@ -94,9 +97,9 @@ export function CalendarSection({
   // Initialize token client once GIS is loaded
   const stableOnTokenChange = useCallback(onTokenChange, []); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (!gisReady || !window.google) return;
+    if (!gisReady || !window.google || !CLIENT_ID) return;
     tokenClientRef.current = window.google.accounts.oauth2.initTokenClient({
-      client_id: process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID!,
+      client_id: CLIENT_ID,
       scope: SCOPES,
       callback: (res) => {
         if (res.access_token) {
@@ -145,12 +148,12 @@ export function CalendarSection({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-3">
+      <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-3">
         <CardTitle className="text-base flex items-center gap-2">
           1–2 · Calendar
           {isDemo && <DemoBadge />}
         </CardTitle>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <Input
             type="date"
             value={date}
@@ -190,7 +193,9 @@ export function CalendarSection({
       <CardContent>
         {!accessToken && events.length === 0 && (
           <p className="text-sm text-muted-foreground">
-            Connect Google Calendar to load real events, or click{" "}
+            {CLIENT_ID
+              ? "Connect Google Calendar to load real events, or click"
+              : "Google Calendar is not set up (see README). Click"}{" "}
             <span className="font-medium">Use Sample Events</span> to demo.
           </p>
         )}
