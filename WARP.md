@@ -27,27 +27,7 @@ Build a Next.js/TS MVP that ingests existing Google Calendar events and pasted t
 - Auth: Google Identity Services in-browser token (no server secret needed for Calendar access)
 
 ## Project Structure
-```
-app/
-  layout.tsx          # Root layout
-  page.tsx            # Main UI – single-page app
-  api/
-    plan/route.ts     # Generate 2-3 schedule options via NIM
-    extract/route.ts  # Extract commitments from pasted text via NIM
-    apply-plan/route.ts  # Write chosen plan back to Google Calendar
-lib/
-  nim.ts              # NIM API client
-  prompts.ts          # All LLM prompt templates
-  calendar.ts         # Google Calendar read/write helpers
-  scoring.ts          # Schedule scoring / tradeoff logic
-  types.ts            # Shared TypeScript types
-  fixtures.ts         # Dev fixtures for testing without live APIs
-components/
-  GoalForm.tsx            # Goals + constraints input
-  CalendarView.tsx        # Today's calendar display
-  CandidateCommitments.tsx # Pasted email/chat commitments
-  PlanOptions.tsx         # Display 2-3 proposed schedules + tradeoffs
-```
+See "Architecture" in README.md.
 
 ## Environment Variables
 | Variable | Purpose |
@@ -61,26 +41,20 @@ npm install
 npm run dev       # Start dev server on localhost:3000
 npm run build     # Production build
 npm run lint      # Lint
+npm test          # Tests
 ```
 
 ## Core Logic
-Three distinct API routes, each backed by strict JSON-enforced system prompts:
+Four API routes. The three that call NIM send a JSON schema and check the reply against it:
 - `/api/extract` – Extract structured commitments from pasted text via NIM
 - `/api/plan` – Generate 2–3 ranked schedule options with tradeoff explanations via NIM
+- `/api/explain` – Explain a plan's tradeoffs and risks via NIM
 - `/api/apply-plan` – Write the chosen plan back to Google Calendar
 
 ## Failsafes
 - Fully integrated fixture data (`sampleCalendarEvents`, `sampleCommitments`, etc.) in `lib/fixtures.ts`, ready to hot-swap if live APIs fail
 - Debug prompts for JSON parsing issues and Google Auth routing errors
-- All NIM prompts enforce JSON output so failures are caught immediately
-
-## Execution Order
-1. UI scaffolding (layout, page, components)
-2. Mock data (fixtures wired into every component)
-3. NIM extraction (`/api/extract` + `lib/nim.ts` + `lib/prompts.ts`)
-4. NIM planning (`/api/plan` + `lib/scoring.ts`)
-5. UI polish (tradeoff display, constraint editing)
-6. Google Auth + Calendar write-back (`/api/apply-plan` + `lib/calendar.ts`) — last
+- A NIM reply that does not match its schema is an error
 
 ## Architecture Notes
 - **No backend auth flow.** Google tokens are acquired entirely in the browser via Google Identity Services and passed to API routes as needed.

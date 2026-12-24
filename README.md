@@ -2,7 +2,7 @@
 
 **Turn your calendar, inbox, and goals into a ranked daily schedule.**
 
-Align is a hackathon MVP. It ingests your Google Calendar events and pasted text
+Align is a hackathon MVP: a local, single-user demo. It ingests your Google Calendar events and pasted text
 commitments, runs them through NVIDIA Nemotron via NIM, and returns 2–3 ranked,
 tradeoff-aware schedule options with scored breakdowns and natural-language explanations.
 
@@ -34,7 +34,7 @@ tradeoff-aware schedule options with scored breakdowns and natural-language expl
 
 ## Prerequisites
 
-- Node.js 18+
+- Node.js 22.18+ (the tests need it; the app alone runs on 20.9+)
 - NVIDIA NIM API key ([build.nvidia.com](https://build.nvidia.com))
 - Google OAuth client ID (optional — only needed for live Calendar access)
 
@@ -43,7 +43,8 @@ tradeoff-aware schedule options with scored breakdowns and natural-language expl
 ## Quick Start
 
 ```bash
-npm install
+npm ci
+cp .env.example .env.local   # add your NIM_API_KEY
 npm run dev
 ```
 
@@ -58,6 +59,7 @@ Create (or edit) `.env.local` in the project root:
 ```bash
 # ── NVIDIA NIM (required for extraction, planning, and explanation) ──
 NIM_API_KEY=nvapi-xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+# Optional; these are the defaults
 NIM_BASE_URL=https://integrate.api.nvidia.com
 NIM_MODEL=nvidia/llama-3.1-nemotron-nano-8b-v1
 
@@ -134,13 +136,14 @@ All five prompts live in `lib/prompts.ts`. Every call uses:
 - **Auth:** `Authorization: Bearer ${NIM_API_KEY}`
 - **Temperature:** 0.2 for deterministic, structured output
 - **max_tokens:** bounded per-route to prevent runaway responses
+- **Output:** `response_format: json_schema`, with the schemas in `lib/schemas.ts`
 
 ### Prompt A — Extraction system prompt
 
 Instructs Nemotron to parse messy text into `CandidateCommitment` objects.
 Classifies each item as `hard` (fixed time) or `soft` (flexible).
 Enforces JSON-only output with a concrete single-line example for format anchoring.
-Used by: `/api/extract` (`max_tokens: 1024`)
+Used by: `/api/extract` (`max_tokens: 4096`)
 
 ### Prompt B — Extraction user prompt
 
@@ -166,11 +169,11 @@ Given a selected `PlanOption`, returns:
 { "explanation": "...", "tradeoffs": ["..."], "risks": ["..."] }
 ```
 Keeps responses concise and practical.
-Used by: `/api/explain` (`max_tokens: 600`)
+Used by: `/api/explain` (`max_tokens: 2048`)
 
-All NIM responses pass through a 4-stage JSON fallback parser (`lib/json-utils.ts`)
-that handles markdown fences, bare arrays, and loose object extraction.
-Scores returned by the model are discarded and recomputed server-side using fixed
+Every reply is checked against its schema. If it is cut off or does not match, the
+request fails with an error; nothing is guessed or repaired.
+The model rates each plan on five dimensions. The total score is computed server-side with fixed
 weights in `lib/scoring.ts` (`deadline_safety: 30%, goal_alignment: 25%,
 commute_burden: 15%, downtime_protection: 15%, flexibility: 15%`).
 
@@ -187,10 +190,10 @@ app/
     explain/route.ts        # POST: selected plan → PlanExplanation    (prompt E)
     apply-plan/route.ts     # POST: selected blocks → Google Calendar events
 lib/
-  nim.ts                    # NIM client — fetch, Bearer auth, temp 0.2, max_tokens
+  nim.ts                    # NIM client — schema-bound requests, reply validation
+  schemas.ts                # Zod schemas for the three kinds of answer
   prompts.ts                # All 5 prompts (A–E) + user prompt builder functions
-  json-utils.ts             # 4-stage JSON fallback parser
-  scoring.ts                # Score weights, normalization, warning detection, ranking
+  scoring.ts                # Score weights, warning detection, ranking
   calendar.ts               # Google Calendar normalizer + insertable block filter
   types.ts                  # Shared TypeScript interfaces
   fixtures.ts               # Demo data with today-relative timestamps
@@ -212,16 +215,14 @@ User picks  → /api/apply-plan   → Google Calendar API → events created
 
 ---
 
-## What Works
+## What Is Tested
 
-- NIM extraction (prompt A+B) → structured commitments with confidence scores
-- NIM planning (prompt C+D) → 2–3 ranked plans with score breakdown and warnings
-- NIM explanation (prompt E) → tradeoffs and risks for any selected plan
-- Demo mode with today-relative fixture data (no Google auth needed)
-- Score recomputation server-side (model scores are overridden with weighted formula)
-- Rule-based warning augmentation (overload, context switching, downtime/deep work shortfalls, commute)
-- Google Calendar read (live events for today)
-- Google Calendar write-back (apply chosen plan blocks as new events)
+`npm test` covers the four API routes, scoring, all five warning rules and calendar handling.
+NVIDIA and Google are replaced with stand-ins, so these are **not** covered:
+
+- Whether the default model still exists on NVIDIA's free tier and honors `json_schema`
+- How good real plans and extractions are
+- Google sign-in, reading and writing a real calendar
 
 ## What Is Mock / Demo-Only
 
@@ -233,12 +234,12 @@ User picks  → /api/apply-plan   → Google Calendar API → events created
 
 ## Known Limitations
 
-- **Model**: `nvidia/llama-3.1-nemotron-70b-instruct` requires plan-tier access on some accounts; the app falls back to `nvidia/llama-3.1-nemotron-nano-8b-v1` (8B) which works on the free tier. Update `NIM_MODEL` in `.env.local` to swap models.
-- **JSON quirks**: The 8B model occasionally emits duplicate JSON keys or omits opening braces on array items; the extract route pre-processes these before parsing.
+- **Model**: the default is the 8B Nemotron Nano. There is no automatic fallback; set `NIM_MODEL` to change it. The model must support `response_format: json_schema`.
 - **Larger reasoning models** (`nemotron-super-49b`, `nemotron-ultra-253b`) use `<think>` chain-of-thought blocks that can exhaust the token budget before producing JSON — avoid them for structured output tasks.
-- Planning responses with many blocks may approach the 4096-token limit; increase `max_tokens` in `/api/plan/route.ts` if truncation occurs.
+- Long plans can hit the 4096-token limit, which shows as an error; increase `max_tokens` in `/api/plan/route.ts` if truncation occurs.
 - Google Calendar access token expires (~1 hour); user must re-click Connect to refresh.
-- "Why this plan?" explanations are cached per plan ID for the session only.
+- "Why this plan?" explanations are kept until you generate new plans.
+- Clicking Apply twice adds the events twice.
 
 ---
 
@@ -255,8 +256,13 @@ User picks  → /api/apply-plan   → Google Calendar API → events created
 ## Commands
 
 ```bash
-npm install    # Install dependencies
+npm ci         # Install dependencies
 npm run dev    # Start dev server on localhost:3000
 npm run build  # Production build + TypeScript check
 npm run lint   # ESLint
+npm test       # Tests, no keys needed
 ```
+
+## License
+
+[MIT](LICENSE)
