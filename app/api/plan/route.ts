@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { callNim } from "@/lib/nim";
 import { buildPlanningUserPrompt, planningSystemPrompt } from "@/lib/prompts";
 import type { CalendarEvent, CandidateCommitment, UserConstraints, UserGoals } from "@/lib/types";
-import { extractJson } from "@/lib/json-utils";
-import { rankAndFinalize, toOptionsArray } from "@/lib/scoring";
+import { planSchema } from "@/lib/schemas";
+import { rankAndFinalize } from "@/lib/scoring";
 
 const DEFAULT_GOALS: UserGoals = {
   deepWorkHours: 2,
@@ -41,7 +41,9 @@ export async function POST(req: NextRequest) {
     const resolvedGoals = goals ?? DEFAULT_GOALS;
     const resolvedConstraints = constraints ?? DEFAULT_CONSTRAINTS;
 
-    const content = await callNim(
+    const { options } = await callNim(
+      "plans",
+      planSchema,
       planningSystemPrompt,
       buildPlanningUserPrompt(
         events ?? [],
@@ -54,11 +56,7 @@ export async function POST(req: NextRequest) {
       4096
     );
 
-    const parsed = extractJson(content);
-    const rawOptions = toOptionsArray(parsed);
-    const response = rankAndFinalize(rawOptions, resolvedGoals, resolvedConstraints);
-
-    return NextResponse.json(response);
+    return NextResponse.json(rankAndFinalize(options, resolvedGoals, resolvedConstraints));
   } catch (error) {
     return NextResponse.json(
       {

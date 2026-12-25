@@ -5,8 +5,11 @@ export async function POST(req: NextRequest) {
   try {
     const { accessToken, blocks } = await req.json();
 
+    if (!accessToken || !Array.isArray(blocks)) {
+      return NextResponse.json({ error: "Missing accessToken or blocks" }, { status: 400 });
+    }
+
     const results = await Promise.all(
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       blocks.map(async (block: PlanBlock) => {
         const res = await fetch(
           "https://www.googleapis.com/calendar/v3/calendars/primary/events",

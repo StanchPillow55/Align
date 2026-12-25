@@ -18,7 +18,8 @@ import type {
   UserGoals,
 } from "@/lib/types";
 
-const TODAY = new Date().toISOString().split("T")[0];
+// Local date, not UTC: in the evening those differ
+const TODAY = new Date().toLocaleDateString("en-CA");
 const TZ = Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 const FLOW_STEPS = [
@@ -334,6 +335,7 @@ export default function Page() {
     setBestOptionId(null);
     setExpandedPlanId(null);
     setApplyResults(null);
+    setExplanations({}); // new plans reuse the old ids
     try {
       const res = await fetch("/api/plan", {
         method: "POST",

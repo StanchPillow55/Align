@@ -1,6 +1,6 @@
+import type { RawPlanOption } from "./schemas";
 import type {
   PlanBlock,
-  PlanBlockType,
   PlanOption,
   PlanResponse,
   UserConstraints,
@@ -18,10 +18,6 @@ export const SCORE_WEIGHTS = {
   downtime_protection: 0.15,
   flexibility: 0.15,
 } as const;
-
-function clamp01(n: number): number {
-  return Math.min(1, Math.max(0, n));
-}
 
 /** Compute final weighted score from a score_breakdown object. */
 export function computeScore(bd: PlanOption["score_breakdown"]): number {
@@ -117,119 +113,34 @@ export function deriveWarnings(
 }
 
 // ---------------------------------------------------------------------------
-// Normalization — coerce raw LLM output into typed PlanOption / PlanBlock
-// ---------------------------------------------------------------------------
-const VALID_BLOCK_TYPES: PlanBlockType[] = [
-  "existing",
-  "proposed",
-  "buffer",
-  "deep_work",
-  "downtime",
-  "commute",
-];
-
-function normalizeBlock(raw: unknown): PlanBlock | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-
-  const title = typeof r.title === "string" ? r.title.trim() : "";
-  if (!title) return null;
-
-  const start = typeof r.start === "string" ? r.start : "";
-  const end = typeof r.end === "string" ? r.end : "";
-  if (!start || !end) return null;
-
-  const type: PlanBlockType = VALID_BLOCK_TYPES.includes(
-    r.type as PlanBlockType
-  )
-    ? (r.type as PlanBlockType)
-    : "proposed";
-
-  return {
-    title,
-    type,
-    start,
-    end,
-    location:
-      typeof r.location === "string" && r.location ? r.location : null,
-    actionable: typeof r.actionable === "boolean" ? r.actionable : true,
-  };
-}
-
-function normalizeBreakdown(raw: unknown): PlanOption["score_breakdown"] {
-  const r =
-    raw && typeof raw === "object" && !Array.isArray(raw)
-      ? (raw as Record<string, unknown>)
-      : {};
-  const n = (v: unknown) => (typeof v === "number" ? clamp01(v) : 0.5);
-  return {
-    goal_alignment: n(r.goal_alignment),
-    deadline_safety: n(r.deadline_safety),
-    commute_burden: n(r.commute_burden),
-    downtime_protection: n(r.downtime_protection),
-    flexibility: n(r.flexibility),
-  };
-}
-
-function normalizeOption(raw: unknown, idx: number): PlanOption | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const r = raw as Record<string, unknown>;
-
-  const id =
-    typeof r.id === "string" && r.id.trim() ? r.id.trim() : `option-${idx + 1}`;
-  const title =
-    typeof r.title === "string" && r.title.trim()
-      ? r.title.trim()
-      : `Plan ${idx + 1}`;
-
-  const score_breakdown = normalizeBreakdown(r.score_breakdown);
-  // Always recompute from breakdown using our weights — don't trust the model's arithmetic.
-  const score = Math.round(computeScore(score_breakdown) * 100) / 100;
-
-  const summary = typeof r.summary === "string" ? r.summary : "";
-  const warnings = Array.isArray(r.warnings)
-    ? r.warnings.filter((w): w is string => typeof w === "string")
-    : [];
-  const blocks = Array.isArray(r.blocks)
-    ? r.blocks.map(normalizeBlock).filter((b): b is PlanBlock => b !== null)
-    : [];
-
-  return { id, title, score, score_breakdown, summary, warnings, blocks };
-}
-
-/** Extract options array from whatever shape the model returned. */
-export function toOptionsArray(parsed: unknown): unknown[] {
-  if (Array.isArray(parsed)) return parsed;
-  if (parsed && typeof parsed === "object") {
-    const r = parsed as Record<string, unknown>;
-    if (Array.isArray(r.options)) return r.options;
-    const found = Object.values(r).find(Array.isArray);
-    if (Array.isArray(found)) return found;
-  }
-  return [];
-}
-
-// ---------------------------------------------------------------------------
-// Final ranking — normalize, merge warnings, sort descending, pick best
+// Final ranking — score, drop impossible blocks, merge warnings, sort
 // ---------------------------------------------------------------------------
 export function rankAndFinalize(
-  rawOptions: unknown[],
+  rawOptions: RawPlanOption[],
   goals: UserGoals,
   constraints: UserConstraints
 ): PlanResponse {
-  const options = rawOptions
-    .map((o, i) => normalizeOption(o, i))
-    .filter((o): o is PlanOption => o !== null)
-    .map((opt) => {
-      const derived = deriveWarnings(opt.blocks, goals, constraints);
-      // Merge model-provided warnings with rule-derived ones (deduplicate).
-      const allWarnings = [...new Set([...opt.warnings, ...derived])];
-      return { ...opt, warnings: allWarnings };
-    });
-
-  // Sort descending by score.
+  const options = rawOptions.map((raw, i): PlanOption => {
+    const blocks = raw.blocks
+      .filter((b) => durationMin(b) > 0)
+      .sort((a, b) => Date.parse(a.start) - Date.parse(b.start));
+    const dropped = raw.blocks.length - blocks.length;
+    return {
+      ...raw,
+      // Our own ids: the model may repeat them
+      id: `option-${i + 1}`,
+      // Our own arithmetic: the model only rates each dimension
+      score: Math.round(computeScore(raw.score_breakdown) * 100) / 100,
+      blocks,
+      warnings: [
+        ...new Set([
+          ...raw.warnings,
+          ...deriveWarnings(blocks, goals, constraints),
+          ...(dropped ? [`${dropped} block(s) had impossible times and were left out.`] : []),
+        ]),
+      ],
+    };
+  });
   options.sort((a, b) => b.score - a.score);
-
-  const bestOptionId = options[0]?.id ?? "";
-  return { bestOptionId, options };
+  return { bestOptionId: options[0]?.id ?? "", options };
 }
